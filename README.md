@@ -221,8 +221,8 @@ The initial database is empty until a scrape is run. Start a scrape from the das
 
 The root `render.yaml` Blueprint creates the API and dashboard as separate free web services. PostgreSQL is hosted separately on Neon because Render's free Postgres expires after 30 days.
 
-1. Push the `android-app` branch to GitHub and create a free Neon PostgreSQL project. Copy its pooled connection string and run the schema from the repository root with `psql "<NEON_CONNECTION_STRING>" -f database\schema.sql`.
-2. In Render, choose **New → Blueprint**, connect this repository and select the `android-app` branch. Render reads `render.yaml` and creates the API and dashboard services.
+1. Push the `android-app` branch to GitHub and create a free Neon PostgreSQL project. Copy its pooled connection string.
+2. In Render, choose **New → Blueprint**, connect this repository and select the `android-app` branch. Render reads `render.yaml`, creates the API and dashboard services, and initializes a fresh database from `database/schema.sql`.
 3. When prompted, enter the Neon connection string as `DATABASE_URL` and a unique password of at least 16 characters as `APP_PASSWORD`. Render generates `AUTH_TOKEN_SECRET`. Do not commit these values or send them in chat.
 4. Wait for both services to finish deploying. The Blueprint wires the API URL into the dashboard and configures API CORS for that dashboard URL.
 5. In the mobile app, tap **Server** and enter the dashboard's `https://…onrender.com` URL. Sign in with the `APP_PASSWORD`.

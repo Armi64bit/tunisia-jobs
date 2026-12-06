@@ -4,6 +4,7 @@ services:
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
+    initialDeployHook: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/schema.sql
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
