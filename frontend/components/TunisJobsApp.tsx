@@ -31,6 +31,7 @@ import type {
 } from "../lib/types";
 
 const PER_SOURCE = [18, 10, 8, 14];
+const DATA_REQUEST_TIMEOUT_MS = 60_000;
 
 const configuredApiBase = process.env.NEXT_PUBLIC_API_BASE_URL;
 const API_BASE = typeof window !== "undefined" &&
@@ -40,6 +41,19 @@ const API_BASE = typeof window !== "undefined" &&
   ? `${window.location.protocol}//${window.location.hostname}:8001`
   : configuredApiBase ?? "http://localhost:8001";
 const LEGACY_APPLICATIONS_STORAGE_KEY = "tunisjobs-applied-jobs";
+
+async function fetchDashboardData(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    DATA_REQUEST_TIMEOUT_MS,
+  );
+  try {
+    return await authenticatedFetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
 
 function sourceName(id: SourceId): string {
   return SOURCES.find((s) => s.id === id)?.name ?? id;
@@ -181,7 +195,7 @@ export default function TunisJobsApp({ onSignOut }: { onSignOut?: () => void } =
     setLoadingJobs(true);
     setJobsError(null);
     try {
-      const response = await authenticatedFetch(`${API_BASE}/jobs?limit=200`);
+      const response = await fetchDashboardData(`${API_BASE}/jobs?limit=200`);
       if (!response.ok) {
         throw new Error(`Backend returned ${response.status}`);
       }
@@ -202,39 +216,41 @@ export default function TunisJobsApp({ onSignOut }: { onSignOut?: () => void } =
     setLoadingMatches(true);
     try {
       const selected = scrapeRunId ? `&scrape_run_id=${scrapeRunId}` : "";
-      const response = await authenticatedFetch(`${API_BASE}/cv-matches?limit=100${selected}`);
-      if (response.ok) {
-        const data = await response.json();
-        // Convert to MatchedJob format
-        const matchedJobs: MatchedJob[] = data.map((job: any) => ({
-          matchId: job.match_id,
-          job: {
-            id: job.id,
-            title: job.title,
-            company: job.company,
-            source: normalizeSource(job.source),
-            city: job.location,
-            contract: job.contract,
-            date: job.posted_at,
-            salary: "",
-            skills: job.cv_keywords || [],
-            desc: job.summary || "",
-            scrapedAt: job.scraped_at,
-            applyUrl: job.source_url,
-          },
-          score: job.match_score || 0,
-          matched: job.cv_keywords || [],
-          missing: job.missing_skills || [],
-          coverLetter: job.cover_letter || "",
-        }));
-        setMatches(matchedJobs);
+      const response = await fetchDashboardData(`${API_BASE}/cv-matches?limit=100${selected}`);
+      if (!response.ok) {
+        throw new Error(`Backend returned ${response.status}`);
       }
+      const data = await response.json();
+      // Convert to MatchedJob format
+      const matchedJobs: MatchedJob[] = data.map((job: any) => ({
+        matchId: job.match_id,
+        job: {
+          id: job.id,
+          title: job.title,
+          company: job.company,
+          source: normalizeSource(job.source),
+          city: job.location,
+          contract: job.contract,
+          date: job.posted_at,
+          salary: "",
+          skills: job.cv_keywords || [],
+          desc: job.summary || "",
+          scrapedAt: job.scraped_at,
+          applyUrl: job.source_url,
+        },
+        score: job.match_score || 0,
+        matched: job.cv_keywords || [],
+        missing: job.missing_skills || [],
+        coverLetter: job.cover_letter || "",
+      }));
+      setMatches(matchedJobs);
     } catch (e) {
       console.error("Failed to load CV matches:", e);
+      showToast("Could not load matches. Retry when the backend is available.", "err");
     } finally {
       setLoadingMatches(false);
     }
-  }, []);
+  }, [showToast]);
 
   const loadApplications = useCallback(async () => {
     try {
