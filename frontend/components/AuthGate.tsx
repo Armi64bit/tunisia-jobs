@@ -12,6 +12,24 @@ import { getApiBaseUrl } from "../lib/api";
 
 type AuthMode = "checking" | "open" | "login" | "authenticated" | "error";
 
+const AUTH_REQUEST_TIMEOUT_MS = 10_000;
+const AUTH_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 10_000];
+
+async function fetchWithTimeout(
+  request: (signal: AbortSignal) => Promise<Response>,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(
+    () => controller.abort(),
+    AUTH_REQUEST_TIMEOUT_MS,
+  );
+  try {
+    return await request(controller.signal);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 export default function AuthGate() {
   const [mode, setMode] = useState<AuthMode>("checking");
   const [password, setPassword] = useState("");
@@ -20,41 +38,64 @@ export default function AuthGate() {
 
   useEffect(() => {
     let active = true;
+    let retryTimer: number | null = null;
     const handleExpired = () => {
       clearAccessToken();
       setMode("login");
       setError("Your session expired. Sign in again.");
     };
 
-    window.addEventListener("tunisjobs:auth-expired", handleExpired);
-    fetch(`${getApiBaseUrl()}/auth/status`)
-      .then(async (response) => {
+    const checkServer = async (attempt = 0) => {
+      try {
+        const response = await fetchWithTimeout((signal) =>
+          fetch(`${getApiBaseUrl()}/auth/status`, { signal }),
+        );
         if (!response.ok) throw new Error("Could not check server access.");
         const status = (await response.json()) as { required: boolean };
-        if (!status.required) return "open" as const;
+        if (!status.required) {
+          if (active) setMode("open");
+          return;
+        }
 
         const token = getAccessToken();
-        if (!token) return "login" as const;
-
-        const session = await authenticatedFetch(
-          `${getApiBaseUrl()}/auth/session`,
-        );
-        if (session.ok) return "authenticated" as const;
-        clearAccessToken();
-        return "login" as const;
-      })
-      .then((nextMode) => {
-        if (active) setMode(nextMode);
-      })
-      .catch(() => {
-        if (active) {
-          setError("Could not reach the server. Check your connection and retry.");
-          setMode("error");
+        if (!token) {
+          if (active) setMode("login");
+          return;
         }
-      });
+
+        const session = await fetchWithTimeout((signal) =>
+          authenticatedFetch(`${getApiBaseUrl()}/auth/session`, { signal }),
+        );
+        if (session.ok) {
+          if (active) setMode("authenticated");
+          return;
+        }
+        if (session.status === 401) {
+          clearAccessToken();
+          if (active) setMode("login");
+          return;
+        }
+        throw new Error("Could not check the current session.");
+      } catch {
+        if (!active) return;
+        const delay = AUTH_RETRY_DELAYS_MS[attempt];
+        if (delay !== undefined) {
+          retryTimer = window.setTimeout(() => {
+            void checkServer(attempt + 1);
+          }, delay);
+          return;
+        }
+        setError("Could not reach the server. Check your connection and retry.");
+        setMode("error");
+      }
+    };
+
+    window.addEventListener("tunisjobs:auth-expired", handleExpired);
+    void checkServer();
 
     return () => {
       active = false;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
       window.removeEventListener("tunisjobs:auth-expired", handleExpired);
     };
   }, []);
@@ -104,7 +145,7 @@ export default function AuthGate() {
           {mode === "checking" ? "Connecting…" : "Sign in"}
         </h1>
         {mode === "checking" ? (
-          <p className="page-sub">Checking the server access settings.</p>
+          <p className="page-sub">Connecting to the backend. It may take a moment to wake.</p>
         ) : mode === "error" ? (
           <>
             <p className="auth-error" role="alert">{error}</p>
