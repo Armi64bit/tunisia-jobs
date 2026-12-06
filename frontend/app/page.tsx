@@ -1,5 +1,5 @@
-import TunisJobsApp from "../components/TunisJobsApp";
+import AuthGate from "../components/AuthGate";
 
 export default function Home() {
-  return <TunisJobsApp />;
+  return <AuthGate />;
 }

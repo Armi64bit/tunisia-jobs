@@ -1,7 +1,15 @@
 import { JOBS, SOURCES, SAMPLE_CV_SKILLS } from "./demo-data";
+import { authenticatedFetch } from "./auth";
 import type { BackendState, Job, Source } from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8001";
+const configuredApiBase = process.env.NEXT_PUBLIC_API_BASE_URL;
+const API_BASE =
+  typeof window !== "undefined" &&
+  window.location.hostname !== "localhost" &&
+  window.location.hostname !== "127.0.0.1" &&
+  (!configuredApiBase || configuredApiBase.includes("localhost"))
+    ? `${window.location.protocol}//${window.location.hostname}:8001`
+    : configuredApiBase ?? "http://localhost:8001";
 const REQUEST_BASE = API_BASE;
 
 export function getApiBaseUrl(): string {
@@ -14,7 +22,7 @@ export function backendConfigured(): boolean {
 
 async function safeGet<T>(path: string): Promise<T | null> {
   try {
-    const res = await fetch(`${REQUEST_BASE}${path}`, {
+    const res = await authenticatedFetch(`${REQUEST_BASE}${path}`, {
       headers: { Accept: "application/json" },
     });
     if (!res.ok) return null;
@@ -31,7 +39,7 @@ async function safePost<T>(path: string, body: FormData | object): Promise<T | n
       headers: body instanceof FormData ? {} : { "Content-Type": "application/json" },
       body: body instanceof FormData ? body : JSON.stringify(body),
     };
-    const res = await fetch(`${REQUEST_BASE}${path}`, options);
+    const res = await authenticatedFetch(`${REQUEST_BASE}${path}`, options);
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch {
@@ -116,7 +124,7 @@ export async function startPipeline(
 
 export async function downloadExport(type: "cv-matches" | "jobs"): Promise<Blob | null> {
   try {
-    const res = await fetch(`${REQUEST_BASE}/export/${type}`);
+    const res = await authenticatedFetch(`${REQUEST_BASE}/export/${type}`);
     if (!res.ok) return null;
     return await res.blob();
   } catch {

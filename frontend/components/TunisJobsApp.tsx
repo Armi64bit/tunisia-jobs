@@ -9,6 +9,7 @@ import Sidebar from "./Sidebar";
 import Toast from "./Toast";
 import { SAMPLE_CV_NAME, SAMPLE_CV_SKILLS, SOURCES } from "../lib/demo-data";
 import { skillScore } from "../lib/api";
+import { authenticatedFetch } from "../lib/auth";
 import { nextLogId, timeNow } from "../lib/format";
 import type {
   AppliedJob,
@@ -107,7 +108,7 @@ function convertPipelineSteps(steps: PipelineStep[]): RunStep[] {
   }));
 }
 
-export default function TunisJobsApp() {
+export default function TunisJobsApp({ onSignOut }: { onSignOut?: () => void } = {}) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loadingJobs, setLoadingJobs] = useState(true);
   const [jobsError, setJobsError] = useState<string | null>(null);
@@ -180,7 +181,7 @@ export default function TunisJobsApp() {
     setLoadingJobs(true);
     setJobsError(null);
     try {
-      const response = await fetch(`${API_BASE}/jobs?limit=200`);
+      const response = await authenticatedFetch(`${API_BASE}/jobs?limit=200`);
       if (!response.ok) {
         throw new Error(`Backend returned ${response.status}`);
       }
@@ -201,7 +202,7 @@ export default function TunisJobsApp() {
     setLoadingMatches(true);
     try {
       const selected = scrapeRunId ? `&scrape_run_id=${scrapeRunId}` : "";
-      const response = await fetch(`${API_BASE}/cv-matches?limit=100${selected}`);
+      const response = await authenticatedFetch(`${API_BASE}/cv-matches?limit=100${selected}`);
       if (response.ok) {
         const data = await response.json();
         // Convert to MatchedJob format
@@ -237,7 +238,7 @@ export default function TunisJobsApp() {
 
   const loadApplications = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/applications`);
+      const response = await authenticatedFetch(`${API_BASE}/applications`);
       if (!response.ok) return;
       const data = await response.json();
       const legacy = window.localStorage.getItem(LEGACY_APPLICATIONS_STORAGE_KEY);
@@ -249,13 +250,13 @@ export default function TunisJobsApp() {
             await Promise.all(oldApplications
               .filter((item: any) => !storedIds.has(item.job?.id))
               .map(async (item: any) => {
-                const created = await fetch(`${API_BASE}/applications`, {
+                const created = await authenticatedFetch(`${API_BASE}/applications`, {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ job_id: item.job?.id, match_id: item.matchId, applied_at: item.appliedAt }),
                 });
                 if (created.ok && item.replied) {
-                  await fetch(`${API_BASE}/applications/${item.job?.id}`, {
+                  await authenticatedFetch(`${API_BASE}/applications/${item.job?.id}`, {
                     method: "PATCH",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ replied: true }),
@@ -265,7 +266,7 @@ export default function TunisJobsApp() {
           }
           window.localStorage.removeItem(LEGACY_APPLICATIONS_STORAGE_KEY);
           if (oldApplications?.length) {
-            const migrated = await fetch(`${API_BASE}/applications`);
+            const migrated = await authenticatedFetch(`${API_BASE}/applications`);
             if (migrated.ok) data.splice(0, data.length, ...(await migrated.json()));
           }
         } catch (migrationError) {
@@ -303,7 +304,7 @@ export default function TunisJobsApp() {
 
   const loadScrapeRuns = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/scrape-runs?limit=30`);
+      const response = await authenticatedFetch(`${API_BASE}/scrape-runs?limit=30`);
       if (!response.ok) return;
       const data: ScrapeRun[] = await response.json();
       setScrapeRuns(data);
@@ -317,7 +318,7 @@ export default function TunisJobsApp() {
 
   const loadBackendState = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/health`);
+      const response = await authenticatedFetch(`${API_BASE}/health`);
       if (response.ok) {
         setBackend({ online: true, label: "Backend: live" });
       } else {
@@ -330,7 +331,7 @@ export default function TunisJobsApp() {
 
   const loadScheduler = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/scheduler`);
+      const response = await authenticatedFetch(`${API_BASE}/scheduler`);
       if (response.ok) setScheduler(await response.json());
     } catch (error) {
       console.error("Failed to load scheduler settings:", error);
@@ -339,7 +340,7 @@ export default function TunisJobsApp() {
 
   const saveScheduler = useCallback(async (settings: SchedulerSettings) => {
     try {
-      const response = await fetch(`${API_BASE}/scheduler`, {
+      const response = await authenticatedFetch(`${API_BASE}/scheduler`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
@@ -365,7 +366,7 @@ export default function TunisJobsApp() {
 
   const pollPipelineStatus = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/pipeline/status`);
+      const response = await authenticatedFetch(`${API_BASE}/pipeline/status`);
       if (response.ok) {
         const status: PipelineStatus = await response.json();
         
@@ -423,7 +424,7 @@ export default function TunisJobsApp() {
       }
 
       try {
-        const response = await fetch(`${API_BASE}/pipeline/run`, {
+        const response = await authenticatedFetch(`${API_BASE}/pipeline/run`, {
           method: "POST",
           body: formData,
         });
@@ -453,7 +454,7 @@ export default function TunisJobsApp() {
 
   const stopPipeline = useCallback(async () => {
     try {
-      const response = await fetch(`${API_BASE}/pipeline/stop`, { method: "POST" });
+      const response = await authenticatedFetch(`${API_BASE}/pipeline/stop`, { method: "POST" });
       const result = await response.json();
       if (!response.ok || !result.success) {
         showToast(result.message || "No pipeline is running", "err");
@@ -474,7 +475,7 @@ export default function TunisJobsApp() {
   const deleteScrapeRun = useCallback(async (runId: number) => {
     if (!window.confirm("Delete this scrape run? Its snapshot will be removed.")) return;
     try {
-      const response = await fetch(`${API_BASE}/scrape-runs/${runId}`, { method: "DELETE" });
+      const response = await authenticatedFetch(`${API_BASE}/scrape-runs/${runId}`, { method: "DELETE" });
       if (!response.ok) throw new Error("Delete failed");
       await loadScrapeRuns();
       await loadCVMatches();
@@ -490,7 +491,7 @@ export default function TunisJobsApp() {
     if (match.matchId !== undefined) formData.append("match_id", String(match.matchId));
     if (cvFile) formData.append("cv_file", cvFile);
     try {
-      const response = await fetch(`${API_BASE}/cover-letters`, { method: "POST", body: formData });
+      const response = await authenticatedFetch(`${API_BASE}/cover-letters`, { method: "POST", body: formData });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.detail || "Generation failed");
       await loadApplications();
@@ -535,8 +536,8 @@ export default function TunisJobsApp() {
     const existing = applications.some((application) => application.job.id === match.job.id);
     try {
       const response = existing
-        ? await fetch(`${API_BASE}/applications/${match.job.id}`, { method: "DELETE" })
-        : await fetch(`${API_BASE}/applications`, {
+        ? await authenticatedFetch(`${API_BASE}/applications/${match.job.id}`, { method: "DELETE" })
+        : await authenticatedFetch(`${API_BASE}/applications`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ job_id: match.job.id, match_id: match.matchId }),
@@ -552,7 +553,7 @@ export default function TunisJobsApp() {
     const application = applications.find((item) => item.job.id === jobId);
     if (!application) return;
     try {
-      const response = await fetch(`${API_BASE}/applications/${jobId}`, {
+      const response = await authenticatedFetch(`${API_BASE}/applications/${jobId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ replied: !application.replied }),
@@ -566,7 +567,7 @@ export default function TunisJobsApp() {
 
   const removeApplication = useCallback(async (jobId: number) => {
     try {
-      const response = await fetch(`${API_BASE}/applications/${jobId}`, { method: "DELETE" });
+      const response = await authenticatedFetch(`${API_BASE}/applications/${jobId}`, { method: "DELETE" });
       if (!response.ok) throw new Error("Application request failed");
       await loadApplications();
     } catch {
@@ -576,7 +577,7 @@ export default function TunisJobsApp() {
 
   const downloadExport = useCallback(async (type: "cv-matches" | "jobs") => {
     try {
-      const response = await fetch(`${API_BASE}/export/${type}`);
+      const response = await authenticatedFetch(`${API_BASE}/export/${type}`);
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
@@ -621,6 +622,11 @@ export default function TunisJobsApp() {
           <span className={`backend-state ${backend.online ? "online" : "offline"}`}>
             {backend.label}
           </span>
+          {onSignOut && (
+            <button className="btn btn-secondary" onClick={onSignOut} type="button">
+              Sign out
+            </button>
+          )}
         </div>
       </header>
 

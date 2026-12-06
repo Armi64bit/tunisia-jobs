@@ -1,0 +1,13 @@
+.git
+.venv
+.venv-run
+.env
+**/.env.local
+**/node_modules
+**/.next
+**/tsconfig.tsbuildinfo
+uploads
+exports
+__pycache__
+**/__pycache__
+*.pyc

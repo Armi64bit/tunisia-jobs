@@ -1,4 +1,5 @@
 # scrapers/base_scraper.py
+import os
 import time, random, logging
 from fake_useragent import UserAgent
 from selenium import webdriver
@@ -11,6 +12,9 @@ ua = UserAgent()
 
 def make_driver():
     opts = Options()
+    chrome_binary = os.getenv('CHROME_BIN')
+    if chrome_binary:
+        opts.binary_location = chrome_binary
     opts.add_argument('--headless=new')
     opts.add_argument('--no-sandbox')
     opts.add_argument('--disable-dev-shm-usage')
@@ -24,8 +28,8 @@ def make_driver():
     opts.add_experimental_option('useAutomationExtension', False)
     opts.add_argument(f'--user-agent={ua.random}')
     opts.add_argument('--lang=fr-FR')
-    driver = webdriver.Chrome(
-        service=Service(ChromeDriverManager().install()), options=opts)
+    driver_path = os.getenv('CHROMEDRIVER_PATH') or ChromeDriverManager().install()
+    driver = webdriver.Chrome(service=Service(driver_path), options=opts)
     driver.set_page_load_timeout(30)
     driver.execute_cdp_cmd('Network.setUserAgentOverride', {"userAgent": ua.random})
     return driver

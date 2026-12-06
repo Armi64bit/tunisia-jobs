@@ -2,6 +2,7 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 import asyncio
+import hmac
 import json
 import logging
 import smtplib
@@ -18,9 +19,10 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from dotenv import load_dotenv
+from backend.security import create_access_token, verify_access_token
 
 load_dotenv()
 
@@ -28,6 +30,17 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("backend")
 
 app = FastAPI(title="Tunisia Jobs API", version="1.0.0")
+APP_PASSWORD = os.getenv("APP_PASSWORD", "")
+AUTH_TOKEN_SECRET = os.getenv("AUTH_TOKEN_SECRET", "")
+AUTH_REQUIRED = bool(APP_PASSWORD)
+REQUIRE_APP_AUTH = os.getenv("REQUIRE_APP_AUTH", "").lower() in {"1", "true", "yes"}
+
+if REQUIRE_APP_AUTH and not APP_PASSWORD:
+    raise RuntimeError("APP_PASSWORD must be set when REQUIRE_APP_AUTH is enabled")
+if AUTH_REQUIRED and not AUTH_TOKEN_SECRET:
+    raise RuntimeError("AUTH_TOKEN_SECRET is required when APP_PASSWORD is set")
+if AUTH_REQUIRED and (len(APP_PASSWORD) < 16 or len(AUTH_TOKEN_SECRET) < 32):
+    raise RuntimeError("APP_PASSWORD must be 16+ characters and AUTH_TOKEN_SECRET 32+ characters")
 
 configured_origins = [
     origin.strip()
@@ -55,6 +68,28 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def protect_api(request, call_next):
+    public_paths = {"/health", "/auth/status", "/auth/login"}
+    if (
+        not AUTH_REQUIRED
+        or request.method == "OPTIONS"
+        or request.url.path in public_paths
+    ):
+        return await call_next(request)
+
+    authorization = request.headers.get("Authorization", "")
+    token = authorization[7:] if authorization.startswith("Bearer ") else ""
+    if not verify_access_token(token, AUTH_TOKEN_SECRET):
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "Authentication required"},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return await call_next(request)
+
 
 # Global state for pipeline progress
 pipeline_state = {
@@ -130,6 +165,10 @@ class ApplicationUpdate(BaseModel):
 class SchedulerSettings(BaseModel):
     enabled: bool = False
     time: str = "07:00"
+
+
+class PasswordLogin(BaseModel):
+    password: str
 
 
 def load_scheduler_settings() -> Dict[str, Any]:
@@ -573,6 +612,26 @@ async def health():
     return {"status": "ok", "timestamp": datetime.now().isoformat()}
 
 
+@app.get("/auth/status")
+async def auth_status():
+    return {"required": AUTH_REQUIRED}
+
+
+@app.post("/auth/login")
+async def auth_login(credentials: PasswordLogin):
+    if not AUTH_REQUIRED or not hmac.compare_digest(
+        credentials.password.encode("utf-8"),
+        APP_PASSWORD.encode("utf-8"),
+    ):
+        raise HTTPException(status_code=401, detail="Invalid password")
+    return {"access_token": create_access_token(AUTH_TOKEN_SECRET)}
+
+
+@app.get("/auth/session")
+async def auth_session():
+    return {"authenticated": True}
+
+
 @app.get("/scheduler", response_model=SchedulerSettings)
 async def get_scheduler():
     return SchedulerSettings(enabled=scheduler_settings["enabled"], time=scheduler_settings["time"])
@@ -869,4 +928,4 @@ async def export_jobs():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8001)
+    uvicorn.run(app, host=os.getenv("BACKEND_HOST", "0.0.0.0"), port=8001)

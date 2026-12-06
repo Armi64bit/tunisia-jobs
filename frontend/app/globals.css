@@ -227,6 +227,12 @@ img, svg, canvas, video { display: block; }
 .content { flex: 1 1 0; min-width: 0; overflow-y: auto; position: relative; }
 .view { max-width: 1200px; margin-inline: auto; padding: var(--space-8) var(--space-6) var(--space-12); }
 .view[hidden] { display: none; }
+.auth-screen { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); background: var(--bg); color: var(--fg); }
+.auth-card { width: min(420px, 100%); padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.auth-card .page-title { margin-top: var(--space-2); }
+.auth-form { display: grid; gap: var(--space-4); margin-top: var(--space-5); }
+.auth-form .btn { width: 100%; }
+.auth-error { color: var(--danger); font-size: var(--text-sm); }
 
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-8); }
 .page-actions { justify-content: flex-end; }
@@ -613,14 +619,16 @@ select.input option { background: var(--surface-2); color: var(--fg); }
   .badge-sample { display: none; }
   .layout { flex-direction: column; }
   .sidebar {
-    width: auto; flex-direction: row; align-items: stretch;
+    width: auto; flex-direction: column; align-items: stretch;
     padding: var(--space-2); gap: var(--space-2);
     border-right: 0; border-bottom: 1px solid var(--border-soft);
-    overflow-x: auto; scrollbar-width: none;
+    overflow: visible;
   }
-  .sidebar::-webkit-scrollbar { display: none; }
-  .sidebar > nav { flex-direction: row; gap: var(--space-2); flex: 1 1 auto; }
-  .nav-btn { width: auto; flex: 1 1 0; min-width: 0; justify-content: center; white-space: nowrap; }
+  .sidebar > nav {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2); width: 100%;
+  }
+  .nav-btn { width: 100%; min-width: 0; justify-content: flex-start; white-space: nowrap; }
   .sidebar-foot, .nav-label { display: none; }
   .input { font-size: var(--text-base); }
   .dropzone { min-height: 180px; }

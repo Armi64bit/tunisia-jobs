@@ -119,7 +119,7 @@ tunisia-jobs/
 
 ## Configuration
 
-Create a `.env` file in the repository root. Database settings can be supplied as a complete `DATABASE_URL`, or with the individual variables below:
+Copy `.env.example` to `.env` in the repository root. Set the PostgreSQL credentials in `DATABASE_URL` or the individual `DB_*` values (leave `DATABASE_URL` empty when using `DB_*`):
 
 ```dotenv
 DATABASE_URL=postgresql://postgres:password@localhost:5432/tunisia_jobs
@@ -136,6 +136,7 @@ OPENROUTER_MODEL=openrouter/free
 EXPORT_DIR=exports
 
 # Optional backend configuration
+BACKEND_HOST=127.0.0.1
 BACKEND_CORS_ORIGINS=http://localhost:3000
 BACKEND_CORS_ORIGIN_REGEX=http://(?:localhost|127\.0\.0\.1|192\.168\.\d+\.\d+):\d+
 ```
@@ -146,56 +147,87 @@ The frontend reads `frontend/.env.local`:
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8001
 ```
 
-When the frontend is opened from another machine, set this value to the backend's reachable URL and configure matching backend CORS origins.
+For phone access, set `BACKEND_HOST` to the PC's Tailscale IPv4 address, set `BACKEND_CORS_ORIGINS` to `http://<TAILSCALE_IP>:3000`, and set the frontend API URL to `http://<TAILSCALE_IP>:8001`. The Tailscale IP is available with `tailscale ip -4`.
 
 ## Installation
 
 > [!NOTE]
-> The commands below use PowerShell on Windows. Activate the virtual environment before running Python commands.
+> The commands below use PowerShell on Windows. This repository contains a legacy `.venv`; use `.venv-run` for a fresh environment.
 
 ```powershell
-git clone https://github.com/armi64bit/tunisia-jobs.git
-cd tunisia-jobs
+py -3.12 -m venv .venv-run
+.\.venv-run\Scripts\python.exe -m pip install --upgrade pip
+.\.venv-run\Scripts\python.exe -m pip install -r requirements.txt
 
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-
+# Create the database once; skip this if it already exists.
 psql -U postgres -c "CREATE DATABASE tunisia_jobs;"
 psql -U postgres -d tunisia_jobs -f database/schema.sql
 
-cd frontend
+Copy-Item .env.example .env
+# Edit .env and set your PostgreSQL credentials before starting the API.
+
+Set-Location frontend
 npm install
-cd ..
+Set-Location ..\mobile
+npm install
 ```
 
-## Run the application
+Install and sign in to Tailscale on the PC and Android phone using the same tailnet. Set `BACKEND_HOST`, `BACKEND_CORS_ORIGINS`, and `NEXT_PUBLIC_API_BASE_URL` as described above, replacing `<TAILSCALE_IP>` with the PC's address. Do not router-port-forward these services. Local authentication is disabled unless `APP_PASSWORD` and `AUTH_TOKEN_SECRET` are set; the Render Blueprint requires it for public access.
 
-### 1. Start the API
+## Start the whole project with one double-click (Windows)
 
-Start the API from the repository root:
+After first-time setup, double-click **[`run project.bat`](run%20project.bat)** in the repository root. It checks the Python environment, dependencies, Tailscale connection, and matching URL settings, then opens separate windows for the API, dashboard, and Expo development server. Keep all three windows open; press **Ctrl+C** in each to stop that service.
+
+The script requires `.env` with `BACKEND_HOST=<TAILSCALE_IP>`, `BACKEND_CORS_ORIGINS=http://<TAILSCALE_IP>:3000`, and `frontend/.env.local` with `NEXT_PUBLIC_API_BASE_URL=http://<TAILSCALE_IP>:8001`. Use `run project.bat --check` from a terminal to verify setup without starting services.
+
+For a mobile test, connect the phone to the same tailnet, open Expo Go, and enter `exp://<TAILSCALE_IP>:8081`. In Tunisia Jobs, enter `http://<TAILSCALE_IP>:3000`. If Windows Firewall prompts, allow the services on the Tailscale/Private network only. Expo Go is for development; building/installing a standalone app requires Android Studio, Android SDK, and JDK.
+
+## Run services manually
+
+From the repository root, start the API:
 
 ```powershell
-python backend/main.py
+.\.venv-run\Scripts\python.exe backend\main.py
 ```
 
-The API is available at `http://localhost:8001`. A health check is available at `http://localhost:8001/health`.
-
-### 2. Start the dashboard
-
-In a second terminal, start the dashboard:
+In another terminal:
 
 ```powershell
-cd frontend
-npm run dev
+Set-Location frontend
+npm run dev -- --hostname <TAILSCALE_IP>
 ```
 
-Open **[http://localhost:3000](http://localhost:3000)**. The dashboard provides:
+In a third:
+
+```powershell
+Set-Location mobile
+npx expo start --lan
+```
+
+The API health check is `http://<TAILSCALE_IP>:8001/health`; the dashboard is `http://<TAILSCALE_IP>:3000`. The dashboard provides:
 
 - **Overview:** job totals, source breakdowns, employers, and a filterable listing view.
 - **Scraper run:** PDF CV upload, drag and drop, pipeline controls, live progress, logs, scrape-run selection, and job export.
 - **CV matches:** ranked jobs, match scores, covered and missing skills, match explanations, generated cover letters, applications, and match CSV export. Expanded cards stack their actions on mobile and keep long details and letters readable within the viewport.
 - **Applications:** saved applications, reply tracking, and application status management.
+
+## React Native Android app over Tailscale
+
+The app in `mobile/` is a React Native WebView wrapper around the existing responsive dashboard. It supports the same features and backend, including CV file selection and CSV export sharing. Keep Tailscale connected and the API/dashboard running while using it.
+
+The initial database is empty until a scrape is run. Start a scrape from the dashboard's Scraper run view to populate listings before testing CV matching.
+
+## Public deployment on Render
+
+The root `render.yaml` Blueprint creates the API and dashboard as separate free web services. PostgreSQL is hosted separately on Neon because Render's free Postgres expires after 30 days.
+
+1. Push the `android-app` branch to GitHub and create a free Neon PostgreSQL project. Copy its pooled connection string and run the schema from the repository root with `psql "<NEON_CONNECTION_STRING>" -f database\schema.sql`.
+2. In Render, choose **New → Blueprint**, connect this repository and select the `android-app` branch. Render reads `render.yaml` and creates the API and dashboard services.
+3. When prompted, enter the Neon connection string as `DATABASE_URL` and a unique password of at least 16 characters as `APP_PASSWORD`. Render generates `AUTH_TOKEN_SECRET`. Do not commit these values or send them in chat.
+4. Wait for both services to finish deploying. The Blueprint wires the API URL into the dashboard and configures API CORS for that dashboard URL.
+5. In the mobile app, tap **Server** and enter the dashboard's `https://…onrender.com` URL. Sign in with the `APP_PASSWORD`.
+
+The API requires a bearer token after sign-in; tokens expire after 12 hours. The health endpoint remains public for Render's health check. Free Render services sleep after 15 minutes without traffic, so the first request can take about a minute. Their local filesystem is temporary, so exports and uploaded CV files can disappear after restarts; the in-process scheduler is not reliable on a sleeping free service. Browser-based scrapes use Chromium and may exceed the free service's memory. Use persistent storage and an always-on plan if these features must run continuously.
 
 ## Run the pipeline from the command line
 
@@ -300,6 +332,7 @@ pytest test_cv.py test_cv2.py
 
 # Frontend checks
 cd frontend
+npm run test:responsive
 npm run typecheck
 npm run build
 ```

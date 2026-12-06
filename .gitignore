@@ -3,9 +3,12 @@ scheduler.json
 *.log
 __pycache__/
 .venv/
+.venv-run/
 exports/
+uploads/
 *.csv
 *.pyc
+*.tsbuildinfo
 .DS_Store
 chromedriver*
 node_modules/
