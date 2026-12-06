@@ -30,6 +30,7 @@ class DBManager:
         self.engine = create_engine(
             db_url,
             pool_pre_ping=True,
+            connect_args={"options": "-c lc_messages=C"},
         )
         self.Session = sessionmaker(bind=self.engine)
         self._ensure_scrape_run_tables()
